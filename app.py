@@ -21,6 +21,15 @@ class EthInput(BaseModel):
 
 
 app = FastAPI(title="ETH Formula-Anchored ML Demo API")
+@app.get("/")
+def root():
+    return {
+        "service": "ETH Formula-Anchored ML Demo API",
+        "health": "/health",
+        "docs": "/docs",
+        "predict": "/predict",
+    }
+
 
 
 @app.get("/health")
