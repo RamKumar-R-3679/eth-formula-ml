@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 import joblib
 import numpy as np
+import pandas as pd
 from fastapi import FastAPI
 from pydantic import BaseModel, Field
 
@@ -38,13 +39,16 @@ def predict(item: EthInput):
     )
     formula_price = item.price * (1.0 + drift)
 
-    x = np.array([[
-        item.ret_1,
-        item.ret_sma_7,
-        item.range_pct,
-        item.mom_7_30,
-        item.vol_num,
-    ]])
+    x = pd.DataFrame(
+        [[
+            item.ret_1,
+            item.ret_sma_7,
+            item.range_pct,
+            item.mom_7_30,
+            item.vol_num,
+        ]],
+        columns=CONFIG["features"],
+    )
     residual = float(MODEL.predict(x)[0])
     hybrid_price = formula_price + residual
 
