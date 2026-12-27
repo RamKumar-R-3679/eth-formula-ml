@@ -3,174 +3,171 @@ from pathlib import Path
 import joblib
 import numpy as np
 import pandas as pd
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 BASE_DIR = Path(__file__).resolve().parent
-CONFIG = json.loads((BASE_DIR / "formula_config.json").read_text())
-MODEL = joblib.load(BASE_DIR / "residual_model.joblib")
+CONFIG_PATH = BASE_DIR / "pinn_ml_config.json"
+BUNDLE_PATH = BASE_DIR / "pinn_ml_bundle.joblib"
+DATA_PATH = BASE_DIR / "Ethereum Historical Data.csv"
+
+app = FastAPI(title="ETH 5-Formula PINN-ML API", version="1.1.0")
+
+config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+bundle = joblib.load(BUNDLE_PATH)
+ode_models = bundle["ode_models"]
+ml_dP = bundle["ml_dP"]
+STATE_COLS = ["P", "V", "M", "F"]
 
 
-class EthInput(BaseModel):
-    price: float = Field(..., gt=0)
-    ret_1: float
-    ret_sma_7: float
-    range_pct: float = Field(..., ge=0)
-    mom_7_30: float
-    vol_num: float = Field(..., ge=0)
+class StateInput(BaseModel):
+    P: float = Field(..., ge=-1.0, le=5.0)
+    V: float = Field(..., ge=-1.0, le=5.0)
+    M: float = Field(..., ge=-5.0, le=5.0)
+    F: float = Field(..., ge=-1.0, le=5.0)
 
 
-app = FastAPI(title="ETH Formula-Anchored ML Demo API")
-@app.get("/")
-def root():
+def predict_next_states(state: dict) -> dict:
+    df_in = pd.DataFrame([{c: float(state[c]) for c in STATE_COLS}], columns=STATE_COLS)
+    dP_ode = float(ode_models["dP"].predict(df_in)[0])
+    dV_ode = float(ode_models["dV"].predict(df_in)[0])
+    dM_ode = float(ode_models["dM"].predict(df_in)[0])
+    dF_ode = float(ode_models["dF"].predict(df_in)[0])
+
+    residual_dP = float(ml_dP.predict(df_in)[0])
+    dP_ml = dP_ode + residual_dP
+
     return {
-        "service": "ETH Formula-Anchored ML Demo API",
-        "health": "/health",
-        "docs": "/docs",
-        "predict": "/predict",
-    }
-from fastapi.responses import HTMLResponse
-@app.get("/dashboard", response_class=HTMLResponse)
-def dashboard():
-    return """
-<!doctype html>
-<html>
-<head>
-  <meta charset="utf-8" />
-  <title>ETH Formula-Anchored ML Live Demo</title>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  <style>
-    body { font-family: system-ui, sans-serif; max-width: 920px; margin: 32px auto; padding: 0 16px; }
-    .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 16px 0; }
-    .card { border: 1px solid #ddd; border-radius: 8px; padding: 12px; }
-    button { padding: 8px 14px; cursor: pointer; }
-  </style>
-</head>
-<body>
-  <h2>ETH Live Price & Formula + ML Prediction</h2>
-  <button onclick="refreshAll()">Refresh Live Prediction</button>
-  <span id="status" style="margin-left:10px;color:#555;"></span>
-
-  <div class="cards">
-    <div class="card"><div>Live ETH (USD)</div><strong id="livePrice">-</strong></div>
-    <div class="card"><div>Formula Forecast</div><strong id="formulaPrice">-</strong></div>
-    <div class="card"><div>Hybrid ML Forecast</div><strong id="hybridPrice">-</strong></div>
-  </div>
-
-  <canvas id="ethChart" height="110"></canvas>
-  <p style="font-size:13px;color:#666;">
-    Educational ML demo (not financial advice). Reference test metrics: 100-MAPE 97.71% vs naive 97.74%, directional accuracy 49.0%.
-  </p>
-
-  <script>
-    const ctx = document.getElementById("ethChart").getContext("2d");
-    const chart = new Chart(ctx, {
-      type: "line",
-      data: {
-        labels: [],
-        datasets: [
-          { label: "ETH Price (USD)", data: [], borderColor: "#2563eb", tension: 0.2 },
-          { label: "Hybrid ML Next Prediction", data: [], borderColor: "#dc2626", pointRadius: 6, showLine: false }
-        ]
-      }
-    });
-
-    async function refreshAll() {
-      const status = document.getElementById("status");
-      status.textContent = "Fetching live ETH data...";
-      try {
-        // 1. Recent 7-day ETH series from CoinGecko
-        const chartRes = await fetch("https://api.coingecko.com/api/v3/coins/ethereum/market_chart?vs_currency=usd&days=7");
-        if (!chartRes.ok) throw new Error("CoinGecko rate limit or network error: " + chartRes.status);
-        const chartJson = await chartRes.json();
-        const prices = chartJson.prices || [];
-        const labels = prices.map(p => new Date(p[0]).toLocaleDateString());
-        const values = prices.map(p => Number(p[1].toFixed(2)));
-        const latestPrice = values[values.length - 1];
-        const prevPrice = values[Math.max(0, values.length - 2)] || latestPrice;
-        const ret1 = (latestPrice - prevPrice) / prevPrice;
-
-        // Approximate demo features when full OHLCV window isn't supplied
-        const payload = {
-          price: latestPrice,
-          ret_1: Number(ret1.toFixed(5)),
-          ret_sma_7: Number(ret1.toFixed(5)),
-          range_pct: 0.03,
-          mom_7_30: 0.0,
-          vol_num: 500000.0
-        };
-
-        // 2. Call your Render /predict endpoint
-        const predRes = await fetch("/predict", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload)
-        });
-        const pred = await predRes.json();
-
-        document.getElementById("livePrice").textContent = "$" + latestPrice.toFixed(2);
-        document.getElementById("formulaPrice").textContent = "$" + pred.formula_predicted_price;
-        document.getElementById("hybridPrice").textContent = "$" + pred.hybrid_predicted_price;
-
-        // 3. Plot history + next-step prediction point
-        chart.data.labels = [...labels, "Next Pred"];
-        chart.data.datasets[0].data = [...values, null];
-        const predSeries = new Array(values.length).fill(null);
-        predSeries.push(pred.hybrid_predicted_price);
-        chart.data.datasets[1].data = predSeries;
-        chart.update();
-
-        status.textContent = "Updated";
-      } catch (err) {
-        status.textContent = err.message;
-      }
+        "P_next_ode": round(state["P"] + dP_ode, 6),
+        "P_next_ml": round(state["P"] + dP_ml, 6),
+        "V_next_ode": round(state["V"] + dV_ode, 6),
+        "M_next_ode": round(state["M"] + dM_ode, 6),
+        "F_next_ode": round(state["F"] + dF_ode, 6),
+        "residual_dP": round(residual_dP, 6),
     }
 
-    refreshAll();
-    setInterval(refreshAll, 60000);
-  </script>
-</body>
-</html>
-"""
 
+def load_recent_decimal_series(limit: int = 15) -> list[dict]:
+    if not DATA_PATH.exists():
+        return []
+    df = pd.read_csv(DATA_PATH, sep="\t")
+    df["Date_parsed"] = pd.to_datetime(df["Date"], format="mixed")
+    df = df.sort_values("Date_parsed").reset_index(drop=True)
 
+    for col in ["Price", "Open", "High", "Low"]:
+        df[col] = df[col].astype(str).str.replace(",", "", regex=False).astype(float)
 
+    def parse_vol(val):
+        if pd.isna(val):
+            return np.nan
+        s = str(val).replace(",", "").strip()
+        if not s or s == "-":
+            return np.nan
+        mult = {"K": 1e3, "M": 1e6, "B": 1e9}
+        return float(s[:-1]) * mult[s[-1]] if s[-1] in mult else float(s)
+
+    norm = config["norm"]
+    p_span = norm["p_max"] - norm["p_min"]
+    v_span = norm["v_max"] - norm["v_min"]
+
+    df["Vol_num"] = df["Vol."].apply(parse_vol)
+    df["P"] = (df["Price"] - norm["p_min"]) / p_span
+    log_v = np.log1p(df["Vol_num"])
+    df["V"] = (log_v - norm["v_min"]) / v_span
+    sma_7 = df["Price"].rolling(7).mean()
+    sma_30 = df["Price"].rolling(30).mean()
+    df["M"] = (sma_7 - sma_30) / sma_30
+    df["F"] = ((df["High"] - df["Low"]) / df["Price"]).rolling(7).mean()
+
+    tail = df.dropna(subset=STATE_COLS).tail(limit).reset_index(drop=True)
+    n = len(tail)
+    return [
+        {
+            "step": f"t-{n - 1 - i}" if i < n - 1 else "t-0",
+            "P": round(float(row["P"]), 6),
+            "V": round(float(row["V"]), 6),
+            "M": round(float(row["M"]), 6),
+            "F": round(float(row["F"]), 6),
+        }
+        for i, row in tail.iterrows()
+    ]
 
 
 @app.get("/health")
 def health():
-    return {"status": "ok"}
+    return {"status": "ok", "formulas": 5, "bundle_loaded": True}
 
 
 @app.post("/predict")
-def predict(item: EthInput):
-    w = CONFIG["weights"]
-    drift = (
-        w["ret_1"] * item.ret_1
-        + w["ret_sma_7"] * item.ret_sma_7
-        + w["range_pct"] * item.range_pct
-        + w["mom_7_30"] * item.mom_7_30
-    )
-    formula_price = item.price * (1.0 + drift)
+def predict(payload: StateInput):
+    try:
+        state = payload.model_dump()
+        return {"input": state, "prediction": predict_next_states(state)}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
-    x = pd.DataFrame(
-        [[
-            item.ret_1,
-            item.ret_sma_7,
-            item.range_pct,
-            item.mom_7_30,
-            item.vol_num,
-        ]],
-        columns=CONFIG["features"],
-    )
-    residual = float(MODEL.predict(x)[0])
-    hybrid_price = formula_price + residual
 
-    return {
-        "naive_baseline_price": round(item.price, 2),
-        "formula_predicted_price": round(formula_price, 2),
-        "ml_residual_correction": round(residual, 2),
-        "hybrid_predicted_price": round(hybrid_price, 2),
-        "disclaimer": "Educational ML demo; not financial advice.",
-        "reference_test_metrics": CONFIG["metrics"],
-    }
+@app.get("/dashboard", response_class=HTMLResponse)
+def dashboard():
+    series = load_recent_decimal_series(limit=15)
+    latest = series[-1] if series else {"P": 0.329311, "V": 0.271815, "M": -0.120015, "F": 0.043897}
+    forecast = predict_next_states(latest)
+    metrics = config.get("metrics", {})
+
+    html = f"""<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>ETH 5-Formula Decimal Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body {{ font-family: Arial, sans-serif; margin: 24px; color: #111827; }}
+    .cards {{ display: grid; grid-template-columns: repeat(3, minmax(180px, 1fr)); gap: 12px; margin: 16px 0; }}
+    .card {{ border: 1px solid #e5e7eb; border-radius: 10px; padding: 14px; }}
+    .label {{ font-size: 12px; color: #6b7280; }}
+    .val {{ font-size: 22px; font-weight: 700; margin-top: 4px; }}
+    .meta {{ font-size: 12px; color: #4b5563; margin-top: 12px; }}
+  </style>
+</head>
+<body>
+  <h2>ETH Decimal State &amp; 5-Formula Hybrid ML Dashboard</h2>
+  <div class="cards">
+    <div class="card"><div class="label">Latest P(t)</div><div class="val">{latest["P"]:.6f}</div></div>
+    <div class="card"><div class="label">ODE Forecast P(t+1)</div><div class="val">{forecast["P_next_ode"]:.6f}</div></div>
+    <div class="card"><div class="label">Hybrid ML Forecast P(t+1)</div><div class="val">{forecast["P_next_ml"]:.6f}</div></div>
+  </div>
+  <canvas id="decimalChart" height="110"></canvas>
+  <div class="meta">
+    Formulas: 4 coupled ODE drift equations + 1 ML residual correction (total = 5).
+    Test MAPE: {metrics.get("mape_pct", "N/A")}% | RMSE: {metrics.get("rmse_hybrid_ml", "N/A")}
+  </div>
+  <script>
+    const series = {json.dumps(series)};
+    const forecast = {json.dumps(forecast)};
+    const labels = series.map(d => d.step).concat(["t+1"]);
+    const actualP = series.map(d => d.P).concat([null]);
+    const odeP = new Array(series.length).fill(null).concat([forecast.P_next_ode]);
+    const mlP = new Array(series.length).fill(null).concat([forecast.P_next_ml]);
+
+    new Chart(document.getElementById("decimalChart"), {{
+      type: "line",
+      data: {{
+        labels,
+        datasets: [
+          {{ label: "Actual P(t) (decimal)", data: actualP, borderColor: "#2563eb", tension: 0.15, spanGaps: false }},
+          {{ label: "ODE Forecast P(t+1)", data: odeP, borderColor: "#0f766e", pointRadius: 7, showLine: false }},
+          {{ label: "Hybrid ML Forecast P(t+1)", data: mlP, borderColor: "#dc2626", pointRadius: 9, pointStyle: "circle", showLine: false }}
+        ]
+      }},
+      options: {{
+        scales: {{
+          x: {{ title: {{ display: true, text: "Time Step (decimal-normalized window)" }} }},
+          y: {{ title: {{ display: true, text: "Normalized State P(t)" }} }}
+        }}
+      }}
+    }});
+  </script>
+</body>
+</html>"""
+    return HTMLResponse(content=html)
