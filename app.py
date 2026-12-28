@@ -113,7 +113,6 @@ def dashboard():
     series = load_recent_decimal_series(limit=15)
     latest = series[-1] if series else {"P": 0.329311, "V": 0.271815, "M": -0.120015, "F": 0.043897}
     forecast = predict_next_states(latest)
-    metrics = config.get("metrics", {})
 
     html = f"""<!doctype html>
 <html>
@@ -127,7 +126,6 @@ def dashboard():
     .card {{ border: 1px solid #e5e7eb; border-radius: 10px; padding: 14px; }}
     .label {{ font-size: 12px; color: #6b7280; }}
     .val {{ font-size: 22px; font-weight: 700; margin-top: 4px; }}
-    .meta {{ font-size: 12px; color: #4b5563; margin-top: 12px; }}
   </style>
 </head>
 <body>
@@ -138,10 +136,6 @@ def dashboard():
     <div class="card"><div class="label">Hybrid ML Forecast P(t+1)</div><div class="val">{forecast["P_next_ml"]:.6f}</div></div>
   </div>
   <canvas id="decimalChart" height="110"></canvas>
-  <div class="meta">
-    Formulas: 4 coupled ODE drift equations + 1 ML residual correction (total = 5).
-    Test MAPE: {metrics.get("mape_pct", "N/A")}% | RMSE: {metrics.get("rmse_hybrid_ml", "N/A")}
-  </div>
   <script>
     const series = {json.dumps(series)};
     const forecast = {json.dumps(forecast)};
@@ -172,3 +166,5 @@ def dashboard():
 </html>"""
     return HTMLResponse(content=html)
 
+
+=
