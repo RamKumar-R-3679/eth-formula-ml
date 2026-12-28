@@ -12,13 +12,13 @@ CONFIG_PATH = BASE_DIR / "pinn_ml_config.json"
 BUNDLE_PATH = BASE_DIR / "pinn_ml_bundle.joblib"
 DATA_PATH = BASE_DIR / "Ethereum Historical Data.csv"
 
-app = FastAPI(title="ETH 5-Formula PINN-ML API", version="1.1.0")
+app = FastAPI(title="ETH 5-Formula PINN-ML API", version="1.2.0")
 
 config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
 bundle = joblib.load(BUNDLE_PATH)
 ode_models = bundle["ode_models"]
 ml_dP = bundle["ml_dP"]
-STATE_COLS = ["P", "V", "M", "F"]
+STATE_COLS = config.get("state_cols", ["P", "V", "M", "F"])
 
 
 class StateInput(BaseModel):
@@ -68,13 +68,13 @@ def load_recent_decimal_series(limit: int = 15) -> list[dict]:
         return float(s[:-1]) * mult[s[-1]] if s[-1] in mult else float(s)
 
     norm = config["norm"]
-    p_span = norm["p_max"] - norm["p_min"]
-    v_span = norm["v_max"] - norm["v_min"]
+    p_span = float(norm["p_max"]) - float(norm["p_min"])
+    v_span = float(norm["v_max"]) - float(norm["v_min"])
 
     df["Vol_num"] = df["Vol."].apply(parse_vol)
-    df["P"] = (df["Price"] - norm["p_min"]) / p_span
+    df["P"] = (df["Price"] - float(norm["p_min"])) / p_span
     log_v = np.log1p(df["Vol_num"])
-    df["V"] = (log_v - norm["v_min"]) / v_span
+    df["V"] = (log_v - float(norm["v_min"])) / v_span
     sma_7 = df["Price"].rolling(7).mean()
     sma_30 = df["Price"].rolling(30).mean()
     df["M"] = (sma_7 - sma_30) / sma_30
@@ -92,6 +92,44 @@ def load_recent_decimal_series(limit: int = 15) -> list[dict]:
         }
         for i, row in tail.iterrows()
     ]
+
+
+def get_decimal_metrics() -> dict:
+    dec_metrics = config.get("metrics_decimal")
+    if isinstance(dec_metrics, dict):
+        def fmt_direct(key: str) -> str:
+            v = dec_metrics.get(key)
+            return f"{float(v):.6f}" if v is not None else "N/A"
+        return {
+            "mae_hybrid_ml_dec": fmt_direct("mae_hybrid_ml"),
+            "mae_ode_dec": fmt_direct("mae_ode"),
+            "mae_naive_dec": fmt_direct("mae_naive"),
+            "rmse_hybrid_ml_dec": fmt_direct("rmse_hybrid_ml"),
+            "mape_dec": fmt_direct("mape"),
+            "accuracy_dec": fmt_direct("one_minus_mape"),
+        }
+
+    metrics = config.get("metrics", {})
+    norm = config.get("norm", {})
+    p_span = float(norm.get("p_max", 4831.21)) - float(norm.get("p_min", 107.9))
+
+    def to_dec(key: str) -> str:
+        val = metrics.get(key)
+        if val is None or p_span == 0:
+            return "N/A"
+        return f"{float(val) / p_span:.6f}"
+
+    mape_pct = metrics.get("mape_pct")
+    one_minus_mape_pct = metrics.get("one_minus_mape_pct")
+
+    return {
+        "mae_hybrid_ml_dec": to_dec("mae_hybrid_ml"),
+        "mae_ode_dec": to_dec("mae_ode"),
+        "mae_naive_dec": to_dec("mae_naive"),
+        "rmse_hybrid_ml_dec": to_dec("rmse_hybrid_ml"),
+        "mape_dec": f"{float(mape_pct) / 100:.6f}" if mape_pct is not None else "N/A",
+        "accuracy_dec": f"{float(one_minus_mape_pct) / 100:.6f}" if one_minus_mape_pct is not None else "N/A",
+    }
 
 
 @app.get("/health")
@@ -113,6 +151,7 @@ def dashboard():
     series = load_recent_decimal_series(limit=15)
     latest = series[-1] if series else {"P": 0.329311, "V": 0.271815, "M": -0.120015, "F": 0.043897}
     forecast = predict_next_states(latest)
+    err = get_decimal_metrics()
 
     html = f"""<!doctype html>
 <html>
@@ -126,6 +165,7 @@ def dashboard():
     .card {{ border: 1px solid #e5e7eb; border-radius: 10px; padding: 14px; }}
     .label {{ font-size: 12px; color: #6b7280; }}
     .val {{ font-size: 22px; font-weight: 700; margin-top: 4px; }}
+    .sub {{ font-size: 11px; color: #6b7280; margin-top: 4px; }}
   </style>
 </head>
 <body>
@@ -134,6 +174,11 @@ def dashboard():
     <div class="card"><div class="label">Latest P(t)</div><div class="val">{latest["P"]:.6f}</div></div>
     <div class="card"><div class="label">ODE Forecast P(t+1)</div><div class="val">{forecast["P_next_ode"]:.6f}</div></div>
     <div class="card"><div class="label">Hybrid ML Forecast P(t+1)</div><div class="val">{forecast["P_next_ml"]:.6f}</div></div>
+  </div>
+  <div class="cards">
+    <div class="card"><div class="label">MAE (Hybrid ML, decimal)</div><div class="val">{err["mae_hybrid_ml_dec"]}</div><div class="sub">ODE: {err["mae_ode_dec"]} | Naive: {err["mae_naive_dec"]}</div></div>
+    <div class="card"><div class="label">RMSE (Hybrid ML, decimal)</div><div class="val">{err["rmse_hybrid_ml_dec"]}</div><div class="sub">Normalized by P span</div></div>
+    <div class="card"><div class="label">MAPE (decimal fraction)</div><div class="val">{err["mape_dec"]}</div><div class="sub">1 - MAPE: {err["accuracy_dec"]}</div></div>
   </div>
   <canvas id="decimalChart" height="110"></canvas>
   <script>
