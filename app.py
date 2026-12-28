@@ -12,7 +12,7 @@ CONFIG_PATH = BASE_DIR / "pinn_ml_config.json"
 BUNDLE_PATH = BASE_DIR / "pinn_ml_bundle.joblib"
 DATA_PATH = BASE_DIR / "Ethereum Historical Data.csv"
 
-app = FastAPI(title="ETH 5-Formula PINN-ML API", version="1.2.0")
+app = FastAPI(title="ETH 5-Formula PINN-ML API", version="1.2.1")
 
 config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
 bundle = joblib.load(BUNDLE_PATH)
@@ -161,7 +161,8 @@ def dashboard():
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <style>
     body {{ font-family: Arial, sans-serif; margin: 24px; color: #111827; }}
-    .cards {{ display: grid; grid-template-columns: repeat(3, minmax(180px, 1fr)); gap: 12px; margin: 16px 0; }}
+    .section-title {{ font-size: 16px; font-weight: 700; margin: 20px 0 8px; color: #1f2937; }}
+    .cards {{ display: grid; grid-template-columns: repeat(3, minmax(180px, 1fr)); gap: 12px; margin: 12px 0 16px; }}
     .card {{ border: 1px solid #e5e7eb; border-radius: 10px; padding: 14px; }}
     .label {{ font-size: 12px; color: #6b7280; }}
     .val {{ font-size: 22px; font-weight: 700; margin-top: 4px; }}
@@ -175,6 +176,7 @@ def dashboard():
     <div class="card"><div class="label">ODE Forecast P(t+1)</div><div class="val">{forecast["P_next_ode"]:.6f}</div></div>
     <div class="card"><div class="label">Hybrid ML Forecast P(t+1)</div><div class="val">{forecast["P_next_ml"]:.6f}</div></div>
   </div>
+  <div class="section-title">Error Values (Decimal)</div>
   <div class="cards">
     <div class="card"><div class="label">MAE (Hybrid ML, decimal)</div><div class="val">{err["mae_hybrid_ml_dec"]}</div><div class="sub">ODE: {err["mae_ode_dec"]} | Naive: {err["mae_naive_dec"]}</div></div>
     <div class="card"><div class="label">RMSE (Hybrid ML, decimal)</div><div class="val">{err["rmse_hybrid_ml_dec"]}</div><div class="sub">Normalized by P span</div></div>
