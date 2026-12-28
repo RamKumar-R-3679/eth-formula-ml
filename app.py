@@ -12,7 +12,7 @@ CONFIG_PATH = BASE_DIR / "pinn_ml_config.json"
 BUNDLE_PATH = BASE_DIR / "pinn_ml_bundle.joblib"
 DATA_PATH = BASE_DIR / "Ethereum Historical Data.csv"
 
-app = FastAPI(title="ETH 5-Formula PINN-ML API", version="1.2.1")
+app = FastAPI(title="ETH 5-Formula PINN-ML API", version="1.2.2")
 
 config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
 bundle = joblib.load(BUNDLE_PATH)
@@ -157,7 +157,7 @@ def dashboard():
 <html>
 <head>
   <meta charset="utf-8" />
-  <title>ETH 5-Formula Decimal Dashboard</title>
+  <title>ETH 5-Formula State Dashboard</title>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <style>
     body {{ font-family: Arial, sans-serif; margin: 24px; color: #111827; }}
@@ -170,17 +170,17 @@ def dashboard():
   </style>
 </head>
 <body>
-  <h2>ETH Decimal State &amp; 5-Formula Hybrid ML Dashboard</h2>
+  <h2>ETH State &amp; 5-Formula Hybrid ML Dashboard</h2>
   <div class="cards">
     <div class="card"><div class="label">Latest P(t)</div><div class="val">{latest["P"]:.6f}</div></div>
     <div class="card"><div class="label">ODE Forecast P(t+1)</div><div class="val">{forecast["P_next_ode"]:.6f}</div></div>
     <div class="card"><div class="label">Hybrid ML Forecast P(t+1)</div><div class="val">{forecast["P_next_ml"]:.6f}</div></div>
   </div>
-  <div class="section-title">Error Values (Decimal)</div>
+  <div class="section-title">Error Values</div>
   <div class="cards">
-    <div class="card"><div class="label">MAE (Hybrid ML, decimal)</div><div class="val">{err["mae_hybrid_ml_dec"]}</div><div class="sub">ODE: {err["mae_ode_dec"]} | Naive: {err["mae_naive_dec"]}</div></div>
-    <div class="card"><div class="label">RMSE (Hybrid ML, decimal)</div><div class="val">{err["rmse_hybrid_ml_dec"]}</div><div class="sub">Normalized by P span</div></div>
-    <div class="card"><div class="label">MAPE (decimal fraction)</div><div class="val">{err["mape_dec"]}</div><div class="sub">1 - MAPE: {err["accuracy_dec"]}</div></div>
+    <div class="card"><div class="label">MAE (Hybrid ML)</div><div class="val">{err["mae_hybrid_ml_dec"]}</div><div class="sub">ODE: {err["mae_ode_dec"]} | Naive: {err["mae_naive_dec"]}</div></div>
+    <div class="card"><div class="label">RMSE (Hybrid ML)</div><div class="val">{err["rmse_hybrid_ml_dec"]}</div><div class="sub">Normalized by P span</div></div>
+    <div class="card"><div class="label">MAPE (fraction)</div><div class="val">{err["mape_dec"]}</div><div class="sub">1 - MAPE: {err["accuracy_dec"]}</div></div>
   </div>
   <canvas id="decimalChart" height="110"></canvas>
   <script>
@@ -196,14 +196,14 @@ def dashboard():
       data: {{
         labels,
         datasets: [
-          {{ label: "Actual P(t) (decimal)", data: actualP, borderColor: "#2563eb", tension: 0.15, spanGaps: false }},
+          {{ label: "Actual P(t)", data: actualP, borderColor: "#2563eb", tension: 0.15, spanGaps: false }},
           {{ label: "ODE Forecast P(t+1)", data: odeP, borderColor: "#0f766e", pointRadius: 7, showLine: false }},
           {{ label: "Hybrid ML Forecast P(t+1)", data: mlP, borderColor: "#dc2626", pointRadius: 9, pointStyle: "circle", showLine: false }}
         ]
       }},
       options: {{
         scales: {{
-          x: {{ title: {{ display: true, text: "Time Step (decimal-normalized window)" }} }},
+          x: {{ title: {{ display: true, text: "Time Step (normalized window)" }} }},
           y: {{ title: {{ display: true, text: "Normalized State P(t)" }} }}
         }}
       }}
