@@ -165,6 +165,3 @@ def dashboard():
 </body>
 </html>"""
     return HTMLResponse(content=html)
-
-
-=
