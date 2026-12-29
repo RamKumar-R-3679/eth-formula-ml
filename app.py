@@ -12,7 +12,7 @@ CONFIG_PATH = BASE_DIR / "pinn_ml_config.json"
 BUNDLE_PATH = BASE_DIR / "pinn_ml_bundle.joblib"
 DATA_PATH = BASE_DIR / "Ethereum Historical Data.csv"
 
-app = FastAPI(title="ETH 5-Formula PINN-ML API", version="1.2.2")
+app = FastAPI(title="ETH 5-Formula PINN-ML API", version="1.2.3")
 
 config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
 bundle = joblib.load(BUNDLE_PATH)
@@ -48,7 +48,7 @@ def predict_next_states(state: dict) -> dict:
     }
 
 
-def load_recent_decimal_series(limit: int = 15) -> list[dict]:
+def load_recent_state_series(limit: int = 15) -> list[dict]:
     if not DATA_PATH.exists():
         return []
     df = pd.read_csv(DATA_PATH, sep="\t")
@@ -94,26 +94,27 @@ def load_recent_decimal_series(limit: int = 15) -> list[dict]:
     ]
 
 
-def get_decimal_metrics() -> dict:
-    dec_metrics = config.get("metrics_decimal")
-    if isinstance(dec_metrics, dict):
-        def fmt_direct(key: str) -> str:
-            v = dec_metrics.get(key)
-            return f"{float(v):.6f}" if v is not None else "N/A"
-        return {
-            "mae_hybrid_ml_dec": fmt_direct("mae_hybrid_ml"),
-            "mae_ode_dec": fmt_direct("mae_ode"),
-            "mae_naive_dec": fmt_direct("mae_naive"),
-            "rmse_hybrid_ml_dec": fmt_direct("rmse_hybrid_ml"),
-            "mape_dec": fmt_direct("mape"),
-            "accuracy_dec": fmt_direct("one_minus_mape"),
-        }
+def get_state_metrics() -> dict:
+    for block_key in ("metrics_state", "metrics_decimal"):
+        block = config.get(block_key)
+        if isinstance(block, dict):
+            def fmt_direct(key: str) -> str:
+                v = block.get(key)
+                return f"{float(v):.6f}" if v is not None else "N/A"
+            return {
+                "mae_hybrid_ml": fmt_direct("mae_hybrid_ml"),
+                "mae_ode": fmt_direct("mae_ode"),
+                "mae_naive": fmt_direct("mae_naive"),
+                "rmse_hybrid_ml": fmt_direct("rmse_hybrid_ml"),
+                "mape": fmt_direct("mape"),
+                "accuracy": fmt_direct("one_minus_mape"),
+            }
 
     metrics = config.get("metrics", {})
     norm = config.get("norm", {})
     p_span = float(norm.get("p_max", 4831.21)) - float(norm.get("p_min", 107.9))
 
-    def to_dec(key: str) -> str:
+    def to_scaled(key: str) -> str:
         val = metrics.get(key)
         if val is None or p_span == 0:
             return "N/A"
@@ -123,12 +124,12 @@ def get_decimal_metrics() -> dict:
     one_minus_mape_pct = metrics.get("one_minus_mape_pct")
 
     return {
-        "mae_hybrid_ml_dec": to_dec("mae_hybrid_ml"),
-        "mae_ode_dec": to_dec("mae_ode"),
-        "mae_naive_dec": to_dec("mae_naive"),
-        "rmse_hybrid_ml_dec": to_dec("rmse_hybrid_ml"),
-        "mape_dec": f"{float(mape_pct) / 100:.6f}" if mape_pct is not None else "N/A",
-        "accuracy_dec": f"{float(one_minus_mape_pct) / 100:.6f}" if one_minus_mape_pct is not None else "N/A",
+        "mae_hybrid_ml": to_scaled("mae_hybrid_ml"),
+        "mae_ode": to_scaled("mae_ode"),
+        "mae_naive": to_scaled("mae_naive"),
+        "rmse_hybrid_ml": to_scaled("rmse_hybrid_ml"),
+        "mape": f"{float(mape_pct) / 100:.6f}" if mape_pct is not None else "N/A",
+        "accuracy": f"{float(one_minus_mape_pct) / 100:.6f}" if one_minus_mape_pct is not None else "N/A",
     }
 
 
@@ -148,10 +149,10 @@ def predict(payload: StateInput):
 
 @app.get("/dashboard", response_class=HTMLResponse)
 def dashboard():
-    series = load_recent_decimal_series(limit=15)
+    series = load_recent_state_series(limit=15)
     latest = series[-1] if series else {"P": 0.329311, "V": 0.271815, "M": -0.120015, "F": 0.043897}
     forecast = predict_next_states(latest)
-    err = get_decimal_metrics()
+    err = get_state_metrics()
 
     html = f"""<!doctype html>
 <html>
@@ -178,11 +179,11 @@ def dashboard():
   </div>
   <div class="section-title">Error Values</div>
   <div class="cards">
-    <div class="card"><div class="label">MAE (Hybrid ML)</div><div class="val">{err["mae_hybrid_ml_dec"]}</div><div class="sub">ODE: {err["mae_ode_dec"]} | Naive: {err["mae_naive_dec"]}</div></div>
-    <div class="card"><div class="label">RMSE (Hybrid ML)</div><div class="val">{err["rmse_hybrid_ml_dec"]}</div><div class="sub">Normalized by P span</div></div>
-    <div class="card"><div class="label">MAPE (fraction)</div><div class="val">{err["mape_dec"]}</div><div class="sub">1 - MAPE: {err["accuracy_dec"]}</div></div>
+    <div class="card"><div class="label">MAE (Hybrid ML)</div><div class="val">{err["mae_hybrid_ml"]}</div><div class="sub">ODE: {err["mae_ode"]} | Naive: {err["mae_naive"]}</div></div>
+    <div class="card"><div class="label">RMSE (Hybrid ML)</div><div class="val">{err["rmse_hybrid_ml"]}</div><div class="sub">Normalized by P span</div></div>
+    <div class="card"><div class="label">MAPE (fraction)</div><div class="val">{err["mape"]}</div><div class="sub">1 - MAPE: {err["accuracy"]}</div></div>
   </div>
-  <canvas id="decimalChart" height="110"></canvas>
+  <canvas id="stateChart" height="110"></canvas>
   <script>
     const series = {json.dumps(series)};
     const forecast = {json.dumps(forecast)};
@@ -191,7 +192,7 @@ def dashboard():
     const odeP = new Array(series.length).fill(null).concat([forecast.P_next_ode]);
     const mlP = new Array(series.length).fill(null).concat([forecast.P_next_ml]);
 
-    new Chart(document.getElementById("decimalChart"), {{
+    new Chart(document.getElementById("stateChart"), {{
       type: "line",
       data: {{
         labels,
