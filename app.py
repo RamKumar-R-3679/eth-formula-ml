@@ -5,14 +5,19 @@ import numpy as np
 import pandas as pd
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 BASE_DIR = Path(__file__).resolve().parent
 CONFIG_PATH = BASE_DIR / "pinn_ml_config.json"
 BUNDLE_PATH = BASE_DIR / "pinn_ml_bundle.joblib"
 DATA_PATH = BASE_DIR / "Ethereum Historical Data.csv"
+ASSETS_DIR = BASE_DIR / "assets"
 
-app = FastAPI(title="ETH 5-Formula PINN-ML API", version="1.3.0")
+app = FastAPI(title="ETH 5-Formula PINN-ML API", version="1.2.4")
+
+if ASSETS_DIR.is_dir():
+    app.mount("/assets", StaticFiles(directory=str(ASSETS_DIR)), name="assets")
 
 config = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
 bundle = joblib.load(BUNDLE_PATH)
@@ -150,5 +155,43 @@ def predict(payload: StateInput):
 @app.get("/dashboard", response_class=HTMLResponse)
 def dashboard():
     series = load_recent_state_series(limit=15)
-    latest = series[-1] if series else {"P": 0.329311, "V": 0.271815, "M": -0.120015,
+    latest = series[-1] if series else {"P": 0.329311, "V": 0.271815, "M": -0.120015, "F": 0.043897}
+    forecast = predict_next_states(latest)
+    err = get_state_metrics()
+    diagram_html = (
+        '<div class="section-title">Architecture Diagram</div>'
+        '<img src="/assets/pinn_architecture.png" alt="PINN Architecture Diagram" '
+        'style="max-width:100%;margin-top:8px;border:1px solid #e5e7eb;border-radius:10px;" />'
+        if (ASSETS_DIR / "pinn_architecture.png").is_file()
+        else ""
+    )
+
+    html = f"""<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>ETH 5-Formula State Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body {{ font-family: Arial, sans-serif; margin: 24px; color: #111827; }}
+    .section-title {{ font-size: 16px; font-weight: 700; margin: 20px 0 8px; color: #1f2937; }}
+    .cards {{ display: grid; grid-template-columns: repeat(3, minmax(180px, 1fr)); gap: 12px; margin: 12px 0 16px; }}
+    .card {{ border: 1px solid #e5e7eb; border-radius: 10px; padding: 14px; }}
+    .label {{ font-size: 12px; color: #6b7280; }}
+    .val {{ font-size: 22px; font-weight: 700; margin-top: 4px; }}
+    .sub {{ font-size: 11px; color: #6b7280; margin-top: 4px; }}
+  </style>
+</head>
+<body>
+  <h2>ETH State &amp; 5-Formula Hybrid ML Dashboard</h2>
+  <div class="cards">
+    <div class="card"><div class="label">Latest P(t)</div><div class="val">{latest["P"]:.6f}</div></div>
+    <div class="card"><div class="label">ODE Forecast P(t+1)</div><div class="val">{forecast["P_next_ode"]:.6f}</div></div>
+    <div class="card"><div class="label">Hybrid ML Forecast P(t+1)</div><div class="val">{forecast["P_next_ml"]:.6f}</div></div>
+  </div>
+  <div class="section-title">Error Values</div>
+  <div class="cards">
+    <div class="card"><div class="label">MAE (Hybrid ML)</div><div class="val">{err["mae_hybrid_ml"]}</div><div class="sub">ODE: {err["mae_ode"]} | Naive: {err["mae_naive"]}</div></div>
+    <div class="card"><div class="label">RMSE (Hybrid ML
+
 
