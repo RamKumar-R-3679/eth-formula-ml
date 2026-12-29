@@ -14,7 +14,7 @@ BUNDLE_PATH = BASE_DIR / "pinn_ml_bundle.joblib"
 DATA_PATH = BASE_DIR / "Ethereum Historical Data.csv"
 ASSETS_DIR = BASE_DIR / "assets"
 
-app = FastAPI(title="ETH 5-Formula PINN-ML API", version="1.2.4")
+app = FastAPI(title="ETH 5-Formula PINN-ML API", version="1.2.5")
 
 if ASSETS_DIR.is_dir():
     app.mount("/assets", StaticFiles(directory=str(ASSETS_DIR)), name="assets")
@@ -166,32 +166,34 @@ def dashboard():
         else ""
     )
 
-    html = f"""<!doctype html>
+    template = """<!doctype html>
 <html>
 <head>
   <meta charset="utf-8" />
   <title>ETH 5-Formula State Dashboard</title>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <style>
-    body {{ font-family: Arial, sans-serif; margin: 24px; color: #111827; }}
-    .section-title {{ font-size: 16px; font-weight: 700; margin: 20px 0 8px; color: #1f2937; }}
-    .cards {{ display: grid; grid-template-columns: repeat(3, minmax(180px, 1fr)); gap: 12px; margin: 12px 0 16px; }}
-    .card {{ border: 1px solid #e5e7eb; border-radius: 10px; padding: 14px; }}
-    .label {{ font-size: 12px; color: #6b7280; }}
-    .val {{ font-size: 22px; font-weight: 700; margin-top: 4px; }}
-    .sub {{ font-size: 11px; color: #6b7280; margin-top: 4px; }}
+    body { font-family: Arial, sans-serif; margin: 24px; color: #111827; }
+    .section-title { font-size: 16px; font-weight: 700; margin: 20px 0 8px; color: #1f2937; }
+    .cards { display: grid; grid-template-columns: repeat(3, minmax(180px, 1fr)); gap: 12px; margin: 12px 0 16px; }
+    .card { border: 1px solid #e5e7eb; border-radius: 10px; padding: 14px; }
+    .label { font-size: 12px; color: #6b7280; }
+    .val { font-size: 22px; font-weight: 700; margin-top: 4px; }
+    .sub { font-size: 11px; color: #6b7280; margin-top: 4px; }
   </style>
 </head>
 <body>
   <h2>ETH State &amp; 5-Formula Hybrid ML Dashboard</h2>
   <div class="cards">
-    <div class="card"><div class="label">Latest P(t)</div><div class="val">{latest["P"]:.6f}</div></div>
-    <div class="card"><div class="label">ODE Forecast P(t+1)</div><div class="val">{forecast["P_next_ode"]:.6f}</div></div>
-    <div class="card"><div class="label">Hybrid ML Forecast P(t+1)</div><div class="val">{forecast["P_next_ml"]:.6f}</div></div>
+    <div class="card"><div class="label">Latest P(t)</div><div class="val">__LATEST_P__</div></div>
+    <div class="card"><div class="label">ODE Forecast P(t+1)</div><div class="val">__ODE_P__</div></div>
+    <div class="card"><div class="label">Hybrid ML Forecast P(t+1)</div><div class="val">__ML_P__</div></div>
   </div>
   <div class="section-title">Error Values</div>
   <div class="cards">
-    <div class="card"><div class="label">MAE (Hybrid ML)</div><div class="val">{err["mae_hybrid_ml"]}</div><div class="sub">ODE: {err["mae_ode"]} | Naive: {err["mae_naive"]}</div></div>
-    <div class="card"><div class="label">RMSE (Hybrid ML
-
+    <div class="card"><div class="label">MAE (Hybrid ML)</div><div class="val">__MAE_ML__</div><div class="sub">ODE: __MAE_ODE__ | Naive: __MAE_NAIVE__</div></div>
+    <div class="card"><div class="label">RMSE (Hybrid ML)</div><div class="val">__RMSE_ML__</div><div class="sub">Normalized by P span</div></div>
+    <div class="card"><div class="label">MAPE (fraction)</div><div class="val">__MAPE__</div><div class="sub">1 - MAPE: __ACC__</div></div>
+  </div>
+  <canvas id="stateChart" height="110"></
 
