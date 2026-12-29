@@ -204,6 +204,22 @@ def dashboard():
     latest = series[-1] if series else {"P": 0.329311, "V": 0.271815, "M": -0.120015, "F": 0.043897}
     forecast = predict_next_states(latest)
     err = get_state_metrics()
+    # Inside dashboard(), replace diagram_html with this if you want zero external file dependency:
+diagram_path = ASSETS_DIR / "pinn_architecture.png"
+if diagram_path.is_file():
+    diagram_html = (
+        '<div class="section-title">Architecture Diagram</div>'
+        '<img src="/assets/pinn_architecture.png" alt="PINN Architecture Diagram" '
+        'style="max-width:100%;margin-top:8px;border:1px solid #e5e7eb;border-radius:10px;" />'
+    )
+else:
+    # Optional inline fallback (replace PASTE_BASE64_HERE with your encoded PNG)
+    diagram_html = (
+        '<div class="section-title">Architecture Diagram</div>'
+        '<img src="data:image/png;base64,PASTE_BASE64_HERE" alt="PINN Architecture Diagram" '
+        'style="max-width:100%;margin-top:8px;border:1px solid #e5e7eb;border-radius:10px;" />'
+    )
+
     diagram_html = (
         '<div class="section-title">Architecture Diagram</div>'
         '<img src="/assets/pinn_architecture.png" alt="PINN Architecture Diagram" '
