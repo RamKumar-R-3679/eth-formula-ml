@@ -13,8 +13,9 @@ CONFIG_PATH = BASE_DIR / "pinn_ml_config.json"
 BUNDLE_PATH = BASE_DIR / "pinn_ml_bundle.joblib"
 DATA_PATH = BASE_DIR / "Ethereum Historical Data.csv"
 ASSETS_DIR = BASE_DIR / "assets"
+TEMPLATE_PATH = BASE_DIR / "templates" / "dashboard.html"
 
-app = FastAPI(title="ETH 5-Formula PINN-ML API", version="1.2.5")
+app = FastAPI(title="ETH 5-Formula PINN-ML API", version="1.2.7")
 
 if ASSETS_DIR.is_dir():
     app.mount("/assets", StaticFiles(directory=str(ASSETS_DIR)), name="assets")
@@ -138,6 +139,51 @@ def get_state_metrics() -> dict:
     }
 
 
+def build_dashboard_html(latest: dict, forecast: dict, err: dict, series: list[dict], diagram_html: str) -> str:
+    parts = [
+        "<!doctype html><html><head><meta charset='utf-8' />",
+        "<title>ETH 5-Formula State Dashboard</title>",
+        "<script src='https://cdn.jsdelivr.net/npm/chart.js'></script>",
+        "<style>",
+        "body{font-family:Arial,sans-serif;margin:24px;color:#111827;}",
+        ".section-title{font-size:16px;font-weight:700;margin:20px 0 8px;color:#1f2937;}",
+        ".cards{display:grid;grid-template-columns:repeat(3,minmax(180px,1fr));gap:12px;margin:12px 0 16px;}",
+        ".card{border:1px solid #e5e7eb;border-radius:10px;padding:14px;}",
+        ".label{font-size:12px;color:#6b7280;}",
+        ".val{font-size:22px;font-weight:700;margin-top:4px;}",
+        ".sub{font-size:11px;color:#6b7280;margin-top:4px;}",
+        "</style></head><body>",
+        "<h2>ETH State &amp; 5-Formula Hybrid ML Dashboard</h2>",
+        "<div class='cards'>",
+        f"<div class='card'><div class='label'>Latest P(t)</div><div class='val'>{latest['P']:.6f}</div></div>",
+        f"<div class='card'><div class='label'>ODE Forecast P(t+1)</div><div class='val'>{forecast['P_next_ode']:.6f}</div></div>",
+        f"<div class='card'><div class='label'>Hybrid ML Forecast P(t+1)</div><div class='val'>{forecast['P_next_ml']:.6f}</div></div>",
+        "</div>",
+        "<div class='section-title'>Error Values</div>",
+        "<div class='cards'>",
+        f"<div class='card'><div class='label'>MAE (Hybrid ML)</div><div class='val'>{err['mae_hybrid_ml']}</div><div class='sub'>ODE: {err['mae_ode']} | Naive: {err['mae_naive']}</div></div>",
+        f"<div class='card'><div class='label'>RMSE (Hybrid ML)</div><div class='val'>{err['rmse_hybrid_ml']}</div><div class='sub'>Normalized by P span</div></div>",
+        f"<div class='card'><div class='label'>MAPE (fraction)</div><div class='val'>{err['mape']}</div><div class='sub'>1 - MAPE: {err['accuracy']}</div></div>",
+        "</div>",
+        "<canvas id='stateChart' height='110'></canvas>",
+        diagram_html,
+        "<script>",
+        f"const series={json.dumps(series)};",
+        f"const forecast={json.dumps(forecast)};",
+        "const labels=series.map(d=>d.step).concat(['t+1']);",
+        "const actualP=series.map(d=>d.P).concat([null]);",
+        "const odeP=new Array(series.length).fill(null).concat([forecast.P_next_ode]);",
+        "const mlP=new Array(series.length).fill(null).concat([forecast.P_next_ml]);",
+        "new Chart(document.getElementById('stateChart'),{type:'line',data:{labels,datasets:[",
+        "{label:'Actual P(t)',data:actualP,borderColor:'#2563eb',tension:0.15,spanGaps:false},",
+        "{label:'ODE Forecast P(t+1)',data:odeP,borderColor:'#0f766e',pointRadius:7,showLine:false},",
+        "{label:'Hybrid ML Forecast P(t+1)',data:mlP,borderColor:'#dc2626',pointRadius:9,pointStyle:'circle',showLine:false}",
+        "]},options:{scales:{x:{title:{display:true,text:'Time Step (normalized window)'}},y:{title:{display:true,text:'Normalized State P(t)'}}}}});",
+        "</script></body></html>",
+    ]
+    return "".join(parts)
+
+
 @app.get("/health")
 def health():
     return {"status": "ok", "formulas": 5, "bundle_loaded": True}
@@ -166,34 +212,23 @@ def dashboard():
         else ""
     )
 
-    template = """<!doctype html>
-<html>
-<head>
-  <meta charset="utf-8" />
-  <title>ETH 5-Formula State Dashboard</title>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  <style>
-    body { font-family: Arial, sans-serif; margin: 24px; color: #111827; }
-    .section-title { font-size: 16px; font-weight: 700; margin: 20px 0 8px; color: #1f2937; }
-    .cards { display: grid; grid-template-columns: repeat(3, minmax(180px, 1fr)); gap: 12px; margin: 12px 0 16px; }
-    .card { border: 1px solid #e5e7eb; border-radius: 10px; padding: 14px; }
-    .label { font-size: 12px; color: #6b7280; }
-    .val { font-size: 22px; font-weight: 700; margin-top: 4px; }
-    .sub { font-size: 11px; color: #6b7280; margin-top: 4px; }
-  </style>
-</head>
-<body>
-  <h2>ETH State &amp; 5-Formula Hybrid ML Dashboard</h2>
-  <div class="cards">
-    <div class="card"><div class="label">Latest P(t)</div><div class="val">__LATEST_P__</div></div>
-    <div class="card"><div class="label">ODE Forecast P(t+1)</div><div class="val">__ODE_P__</div></div>
-    <div class="card"><div class="label">Hybrid ML Forecast P(t+1)</div><div class="val">__ML_P__</div></div>
-  </div>
-  <div class="section-title">Error Values</div>
-  <div class="cards">
-    <div class="card"><div class="label">MAE (Hybrid ML)</div><div class="val">__MAE_ML__</div><div class="sub">ODE: __MAE_ODE__ | Naive: __MAE_NAIVE__</div></div>
-    <div class="card"><div class="label">RMSE (Hybrid ML)</div><div class="val">__RMSE_ML__</div><div class="sub">Normalized by P span</div></div>
-    <div class="card"><div class="label">MAPE (fraction)</div><div class="val">__MAPE__</div><div class="sub">1 - MAPE: __ACC__</div></div>
-  </div>
-  <canvas id="stateChart" height="110"></
+    if TEMPLATE_PATH.is_file():
+        template = TEMPLATE_PATH.read_text(encoding="utf-8")
+        html = (
+            template.replace("__LATEST_P__", f"{latest['P']:.6f}")
+            .replace("__ODE_P__", f"{forecast['P_next_ode']:.6f}")
+            .replace("__ML_P__", f"{forecast['P_next_ml']:.6f}")
+            .replace("__MAE_ML__", str(err["mae_hybrid_ml"]))
+            .replace("__MAE_ODE__", str(err["mae_ode"]))
+            .replace("__MAE_NAIVE__", str(err["mae_naive"]))
+            .replace("__RMSE_ML__", str(err["rmse_hybrid_ml"]))
+            .replace("__MAPE__", str(err["mape"]))
+            .replace("__ACC__", str(err["accuracy"]))
+            .replace("__DIAGRAM_HTML__", diagram_html)
+            .replace("__SERIES_JSON__", json.dumps(series))
+            .replace("__FORECAST_JSON__", json.dumps(forecast))
+        )
+    else:
+        html = build_dashboard_html(latest, forecast, err, series, diagram_html)
 
+    return HTMLResponse(content=html)
